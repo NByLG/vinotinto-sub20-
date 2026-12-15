@@ -13,6 +13,7 @@
     body { background-color: #F4F5F7; color: #111827; }
     .fade-in { animation: fadeIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    .tab-inactive { position: absolute !important; left: -9999px !important; top: 0 !important; width: 100% !important; visibility: hidden !important; pointer-events: none !important; }
     .svg-zone { transition: opacity 0.18s ease, stroke 0.18s ease; cursor: pointer; }
     .svg-zone:hover { opacity: 0.85; stroke: #C5A059; stroke-width: 2.5; }
     .vinotinto-glow {
@@ -678,6 +679,7 @@ function switchTab(tabName) {
   document.querySelectorAll('.tab-view').forEach(el => el.classList.add('hidden'));
   const target = document.getElementById(`view-${tabName}`);
   target.classList.remove('hidden');
+
   document.querySelectorAll('.top-tab').forEach(btn => {
     if (btn.dataset.tab === tabName) {
       btn.classList.add('bg-[#7A1830]', 'text-white');
@@ -687,22 +689,14 @@ function switchTab(tabName) {
       btn.classList.add('text-slate-300');
     }
   });
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      if (tabName === 'general') {
-        renderGeneralCharts();
-        ['pbPlayers', 'pbMicro', 'pbRadar', 'pbWell'].forEach(k => {
-          if (charts[k]) { charts[k].resize(); charts[k].update('none'); }
-        });
-      }
-      if (tabName === 'detalle') {
-        renderDetailView();
-        ['detTimeline', 'gauge-pos', 'gauge-team', 'detRanking', 'detCmj'].forEach(k => {
-          if (charts[k]) { charts[k].resize(); charts[k].update('none'); }
-        });
-      }
-    });
-  });
+
+  setTimeout(() => {
+    if (tabName === 'general') {
+      renderGeneralCharts();
+    } else if (tabName === 'detalle') {
+      renderDetailView();
+    }
+  }, 60);
 }
 
 function openPrintModal() {
@@ -1010,7 +1004,7 @@ function renderGeneralTable() {
       <td class="py-3 px-3 font-extrabold text-[#7A1830]">${p.pl} UA</td>
       <td class="py-3 px-3 font-semibold">${p.wellness !== null ? p.wellness + ' / 20' : '—'}</td>
       <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full border text-[10px] font-bold ${badgeMap[p.status]}">${p.status}</span></td>
-      <td class="py-3 px-4 text-right"><button onclick="switchTab('detalle'); selectPlayer(${p.id});" class="text-[#7A1830] font-bold hover:underline">Ficha →</button></td>
+      <td class="py-3 px-4 text-right"><button onclick="selectedPlayerId = ${p.id}; switchTab('detalle');" class="text-[#7A1830] font-bold hover:underline">Ficha →</button></td>
     </tr>
   `).join('');
 }
@@ -1151,7 +1145,14 @@ async function removePlayer(id) {
 }
 
 function downloadSampleCsv() {
-  const csv = "dorsal,minutos,td_m,hsr_m,hmld_m,player_load,v_max\n1,90,4850,95,620,390,27.8\n2,90,10450,560,1920,840,32.5\n24,90,11650,970,2480,960,34.4\n10,85,11200,810,2390,925,33.1\n9,80,10320,760,2110,855,33.3";
+  const csv = [
+    "dorsal,minutos,td_m,hsr_m,hmld_m,player_load,v_max",
+    "1,90,4850,95,620,390,27.8",
+    "2,90,10450,560,1920,840,32.5",
+    "24,90,11650,970,2480,960,34.4",
+    "10,85,11200,810,2390,925,33.1",
+    "9,80,10320,760,2110,855,33.3"
+  ].join(String.fromCharCode(10));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
   a.download = 'gps_vinotinto_sub20.csv';
@@ -1161,7 +1162,7 @@ function downloadSampleCsv() {
 async function handleCsvUpload(event) {
   const file = event.target.files[0];
   if (!file) return;
-  const lines = (await file.text()).trim().split('\n').slice(1);
+  const lines = (await file.text()).trim().split(/\r?\n/).slice(1);
   const dbRows = [];
   const blocked = [];
 
