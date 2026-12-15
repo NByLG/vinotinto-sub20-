@@ -676,7 +676,8 @@ async function syncFromSupabase() {
 
 function switchTab(tabName) {
   document.querySelectorAll('.tab-view').forEach(el => el.classList.add('hidden'));
-  document.getElementById(`view-${tabName}`).classList.remove('hidden');
+  const target = document.getElementById(`view-${tabName}`);
+  target.classList.remove('hidden');
   document.querySelectorAll('.top-tab').forEach(btn => {
     if (btn.dataset.tab === tabName) {
       btn.classList.add('bg-[#7A1830]', 'text-white');
@@ -686,10 +687,22 @@ function switchTab(tabName) {
       btn.classList.add('text-slate-300');
     }
   });
-  setTimeout(() => {
-    if (tabName === 'general') renderGeneralCharts();
-    if (tabName === 'detalle') renderDetailView();
-  }, 40);
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      if (tabName === 'general') {
+        renderGeneralCharts();
+        ['pbPlayers', 'pbMicro', 'pbRadar', 'pbWell'].forEach(k => {
+          if (charts[k]) { charts[k].resize(); charts[k].update('none'); }
+        });
+      }
+      if (tabName === 'detalle') {
+        renderDetailView();
+        ['detTimeline', 'gauge-pos', 'gauge-team', 'detRanking', 'detCmj'].forEach(k => {
+          if (charts[k]) { charts[k].resize(); charts[k].update('none'); }
+        });
+      }
+    });
+  });
 }
 
 function openPrintModal() {
@@ -997,7 +1010,7 @@ function renderGeneralTable() {
       <td class="py-3 px-3 font-extrabold text-[#7A1830]">${p.pl} UA</td>
       <td class="py-3 px-3 font-semibold">${p.wellness !== null ? p.wellness + ' / 20' : '—'}</td>
       <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full border text-[10px] font-bold ${badgeMap[p.status]}">${p.status}</span></td>
-      <td class="py-3 px-4 text-right"><button onclick="selectPlayer(${p.id}); switchTab('detalle');" class="text-[#7A1830] font-bold hover:underline">Ficha →</button></td>
+      <td class="py-3 px-4 text-right"><button onclick="switchTab('detalle'); selectPlayer(${p.id});" class="text-[#7A1830] font-bold hover:underline">Ficha →</button></td>
     </tr>
   `).join('');
 }
