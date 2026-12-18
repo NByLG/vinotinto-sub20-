@@ -449,7 +449,7 @@
 
               <div class="grid grid-cols-12 gap-2 items-center mb-4">
                 <div class="col-span-6 h-28 rounded-2xl overflow-hidden bg-slate-200">
-                  <img id="img-mob-photo" src="./67c9f43bd86f937b99945f42_IMG_0661-p-3200.jpg" alt="Equipo" class="w-full h-full object-cover grayscale contrast-125" />
+                  <img id="img-mob-photo" src="./67c9f43bd86f937b99945f42_IMG_0661-p-3200.jpg" onerror="this.src='./venezuela_vinotinto_sub20_entrenamiento_mayo_2026_prensafvf_1350x600-800x500.jpg'; this.onerror=null;" alt="Equipo" class="w-full h-full object-cover grayscale contrast-125" />
                 </div>
                 <div class="col-span-6 grid grid-cols-2 gap-2 text-center">
                   <div class="p-1.5 rounded-xl bg-slate-50"><span class="block text-lg font-extrabold text-slate-900 leading-none">MD-2</span><span class="text-[10px] text-slate-400 font-semibold">ayer</span></div>
@@ -1012,12 +1012,14 @@ function renderGeneralTable() {
 function selectPlayer(id) { selectedPlayerId = Number(id); renderDetailView(); }
 
 function drawSemiGauge(canvasId, value, maxVal) {
-  if (charts[canvasId]) charts[canvasId].destroy();
-  const pct = maxVal > 0 ? Math.min(100, Math.round((value / maxVal) * 100)) : 0;
-  charts[canvasId] = new Chart(document.getElementById(canvasId), {
+  const el = document.getElementById(canvasId);
+  if (!el) return;
+  if (charts[canvasId]) { charts[canvasId].destroy(); charts[canvasId] = null; }
+  const pct = maxVal > 0 ? Math.min(100, Math.max(0, Math.round((value / maxVal) * 100))) : 0;
+  charts[canvasId] = new Chart(el, {
     type: 'doughnut',
-    data: { datasets: [{ data: [pct, 100 - pct], backgroundColor: ['#7A1830', '#E2E8F0'], borderWidth: 0 }] },
-    options: { responsive: true, maintainAspectRatio: false, rotation: -90, circumference: 180, cutout: '76%', plugins: { legend: { display: false }, tooltip: { enabled: false } } }
+    data: { datasets: [{ data: [pct, Math.max(0, 100 - pct)], backgroundColor: ['#7A1830', '#E2E8F0'], borderWidth: 0 }] },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, rotation: -90, circumference: 180, cutout: '76%', plugins: { legend: { display: false }, tooltip: { enabled: false } } }
   });
 }
 
@@ -1064,12 +1066,23 @@ function renderDetailView() {
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
   });
 
-  if (charts.detRanking) charts.detRanking.destroy();
+  if (charts.detRanking) { charts.detRanking.destroy(); charts.detRanking = null; }
   const ranked = [...players].sort((a, b) => b.pl - a.pl).slice(0, 10);
+  const maxPl = Math.max(100, ...ranked.map(x => x.pl));
   charts.detRanking = new Chart(document.getElementById('chart-det-ranking'), {
     plugins: [barLabelsPlugin], type: 'bar',
     data: { labels: ranked.map(x => `#${x.dorsal} ${x.name}`), datasets: [{ data: ranked.map(x => x.pl), backgroundColor: ranked.map(x => x.id === p.id ? '#C5A059' : '#7A1830'), borderRadius: 4 }] },
-    options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { suggestedMax: 1050 } } }
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { beginAtZero: true, suggestedMax: Math.ceil((maxPl * 1.15) / 50) * 50 },
+        y: { ticks: { autoSkip: false, font: { size: 10, weight: '600' } } }
+      }
+    }
   });
 
   if (charts.detCmj) charts.detCmj.destroy();
