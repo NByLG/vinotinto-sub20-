@@ -1159,34 +1159,168 @@ function downloadSampleCsv() {
   a.click();
 }
 
+function parseCsvLine(line) {
+  const result = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
+      else { inQuotes = !inQuotes; }
+    } else if (ch === ',' && !inQuotes) {
+      result.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  result.push(cur.trim());
+  return result;
+}
+
+function normalizePlayerName(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function findPlayerByExportName(rawName) {
+  const clean = normalizePlayerName(rawName.split(' - ')[0]);
+  const aliases = {
+    'jhon mancilla': 'john mancilla',
+    'henry diaz': 'henrry diaz',
+    'cassu angel': 'angel cassu',
+    'gonzalez sebastian': 'sebastian gonzalez'
+  };
+  const target = aliases[clean] || clean;
+  const targetWords = target.split(' ').sort().join(' ');
+
+  return players.find(p => {
+    const fullNorm = normalizePlayerName(p.full);
+    if (fullNorm === target) return true;
+    const fullWords = fullNorm.split(' ').sort().join(' ');
+    return fullWords === targetWords;
+  });
+}
+
 async function handleCsvUpload(event) {
   const file = event.target.files[0];
   if (!file) return;
-  const lines = (await file.text()).trim().split(/\r?\n/).slice(1);
+
+  const rawText = (await file.text()).replace(/^\uFEFF/, '').trim();
+  const lines = rawText.split(/\r?\n/).filter(l => l.trim().length > 0);
+  if (lines.length < 2) return;
+
+  const headers = parseCsvLine(lines[0]).map(h => h.toLowerCase());
+  const isOpenField = headers.some(h => h.includes('name')) && headers.some(h => h.includes('total distance'));
+
   const dbRows = [];
   const blocked = [];
+  const unmatched = [];
+  let skippedSummary = 0;
 
-  for (const line of lines) {
-    const [dorsal, min, td, hsr, hmld, pl, vmax] = line.split(',').map(Number);
-    if (vmax > 38.0 || td < 0) {
-      blocked.push(`Dorsal #${dorsal} bloqueado (Vmax=${vmax} km/h > 38 km/h)`);
-      continue;
-    }
-    const p = players.find(x => x.dorsal === dorsal);
-    if (p) {
+  if (isOpenField) {
+    const idx = (pred) => headers.findIndex(pred);
+    const iName = idx(h => h === 'name' || h.includes('name'));
+    const iDur = idx(h => h.includes('total duration'));
+    const iTd = idx(h => h.includes('total distance'));
+    const iVmax = idx(h => h.includes('maximum velocity'));
+    const iSprint = idx(h => h.includes('dist sprint'));
+    const iHsr = idx(h => h.includes('19,8') || h.includes('19.8') || h.includes('hsr'));
+    const iPl = idx(h => h.includes('player load'));
+    const iHmld = idx(h => h.includes('hmld'));
+
+    for (const line of lines.slice(1)) {
+      const cols = parseCsvLine(line);
+      const rawName = cols[iName] || '';
+      const baseName = rawName.split(' - ')[0].trim();
+      if (!baseName || baseName === 'Average' || baseName === 'Total') {
+        skippedSummary++;
+        continue;
+      }
+
+      const toNum = (val) => parseFloat(String(val || '0').replace(',', '.')) || 0;
+      const min = Math.round(toNum(cols[iDur]));
+      const td = Math.round(toNum(cols[iTd]));
+      const vmax = Number(toNum(cols[iVmax]).toFixed(2));
+      const sprint = Number(toNum(cols[iSprint]).toFixed(2));
+      const hsr = Math.round(toNum(cols[iHsr]));
+      const pl = Math.round(toNum(cols[iPl]));
+      const hmld = Math.round(toNum(cols[iHmld]));
+
+      if (vmax > 38.0 || td < 0) {
+        blocked.push(`${baseName} bloqueado (Vmax=${vmax} km/h > 38 km/h)`);
+        continue;
+      }
+
+      const p = findPlayerByExportName(rawName);
+      if (!p) {
+        unmatched.push(baseName);
+        continue;
+      }
+
+      let fechaIso = new Date().toISOString().split('T')[0];
+      const mDate = rawName.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+      if (mDate) fechaIso = `${mDate[3]}-${mDate[2]}-${mDate[1]}`;
+
       p.td = td; p.hsr = hsr; p.hmld = hmld; p.pl = pl; p.history[4] = pl;
-      dbRows.push({ player_id: p.id, minutos_jugados: min, td_m: td, hsr_m: hsr, hmld_m: hmld, player_load: pl, v_max_sesion_kmh: vmax, is_demo: false });
+      dbRows.push({
+        fecha: fechaIso,
+        player_id: p.id,
+        minutos_jugados: min,
+        td_m: td,
+        hsr_m: hsr,
+        sprint_m: sprint,
+        hmld_m: hmld,
+        player_load: pl,
+        v_max_sesion_kmh: vmax,
+        is_demo: false
+      });
+    }
+  } else {
+    for (const line of lines.slice(1)) {
+      const [dorsal, min, td, hsr, hmld, pl, vmax] = parseCsvLine(line).map(Number);
+      if (vmax > 38.0 || td < 0) {
+        blocked.push(`Dorsal #${dorsal} bloqueado (Vmax=${vmax} km/h > 38 km/h)`);
+        continue;
+      }
+      const p = players.find(x => x.dorsal === dorsal);
+      if (p) {
+        p.td = td; p.hsr = hsr; p.hmld = hmld; p.pl = pl; p.history[4] = pl;
+        dbRows.push({ player_id: p.id, minutos_jugados: min, td_m: td, hsr_m: hsr, hmld_m: hmld, player_load: pl, v_max_sesion_kmh: vmax, is_demo: false });
+      }
     }
   }
 
-  if (dbRows.length) {
-    await sb.from('fact_gps_cargas').insert(dbRows);
-    await syncFromSupabase();
+  let savedToDb = false;
+  let dbErrMsg = '';
+  if (dbRows.length && sb) {
+    const { error } = await sb.from('fact_gps_cargas').insert(dbRows);
+    if (!error) {
+      savedToDb = true;
+      await syncFromSupabase();
+    } else {
+      dbErrMsg = error.message || 'Error al insertar en Supabase';
+      refreshAllUI();
+    }
+  } else {
+    refreshAllUI();
   }
 
   const log = document.getElementById('etl-log');
   log.classList.remove('hidden');
-  log.innerHTML = `<div>✔ ${dbRows.length} registros GPS guardados en Supabase.</div>` + blocked.map(b => `<div class="text-rose-400">✖ ${b}</div>`).join('');
+  log.innerHTML =
+    `<div>✔ ${dbRows.length} jugadores importados (${savedToDb ? 'guardados en Supabase' : 'cargados en pantalla'}).</div>` +
+    (skippedSummary ? `<div class="text-slate-300">• ${skippedSummary} filas resumen (Average / Total) omitidas automáticamente.</div>` : '') +
+    (dbErrMsg ? `<div class="text-amber-300">⚠ Aviso Supabase: ${dbErrMsg}</div>` : '') +
+    unmatched.map(u => `<div class="text-amber-400">⚠ No encontrado en convocatoria: ${u}</div>`).join('') +
+    blocked.map(b => `<div class="text-rose-400">✖ ${b}</div>`).join('');
+  event.target.value = '';
 }
 
 function setMobileTab(mode) {
